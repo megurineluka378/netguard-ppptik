@@ -1,0 +1,17 @@
+services:
+  target-secure:
+    image: nginx:alpine
+    container_name: netguard-target-secure
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx-secure.conf:/etc/nginx/conf.d/default.conf:ro
+
+  target-vulnerable:
+    image: nginx:alpine
+    container_name: netguard-target-vulnerable
+    ports:
+      - "8081:80"
+      - "2223:22"
+      - "33060:3306"
+    entrypoint: ["nginx", "-g", "daemon off;"]

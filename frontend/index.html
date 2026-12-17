@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetGuard Audit</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+  </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+  <div class="max-w-3xl mx-auto px-4 py-10">
+    <header class="text-center mb-10">
+      <h1 class="text-3xl font-bold text-emerald-400">🛡️ NetGuard Audit</h1>
+      <p class="text-gray-400 mt-1">Pemindaian cepat, celah keamanan terlihat</p>
+    </header>
+
+    <form id="scanForm" class="flex gap-3 mb-8">
+      <input
+        id="targetInput"
+        type="text"
+        placeholder="Contoh: http://localhost:8081"
+        class="flex-1 px-4 py-2.5 rounded-lg bg-gray-800 border border-gray-700 focus:outline-none focus:border-emerald-500 placeholder-gray-500"
+        required
+      />
+      <button
+        type="submit"
+        class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+        id="scanBtn"
+      >
+        Pindai
+      </button>
+    </form>
+
+    <div id="loading" class="hidden text-center py-8">
+      <div class="inline-block w-8 h-8 border-4 border-emerald-400 border-t-transparent rounded-full animate-spin"></div>
+      <p class="mt-3 text-gray-400">Memindai target...</p>
+    </div>
+
+    <div id="error" class="hidden bg-red-900/40 border border-red-700 rounded-lg p-4 mb-6 text-red-300"></div>
+
+    <div id="results" class="hidden space-y-6">
+      <h2 class="text-xl font-semibold">Hasil Pemindaian: <span id="resultTarget" class="text-emerald-400"></span></h2>
+
+      <!-- Port Scan -->
+      <section>
+        <h3 class="text-lg font-medium mb-2 text-gray-300">Port & Layanan</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-gray-400 border-b border-gray-800">
+                <th class="py-2 pr-4">Port</th>
+                <th class="py-2 pr-4">Layanan</th>
+                <th class="py-2 pr-4">Status</th>
+                <th class="py-2">Risiko</th>
+              </tr>
+            </thead>
+            <tbody id="portsBody"></tbody>
+          </table>
+        </div>
+        <p id="noPorts" class="hidden text-gray-500 text-sm mt-2">Tidak ada port terbuka yang terdeteksi.</p>
+      </section>
+
+      <!-- HTTP Headers -->
+      <section>
+        <h3 class="text-lg font-medium mb-2 text-gray-300">HTTP Security Headers</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-gray-400 border-b border-gray-800">
+                <th class="py-2 pr-4">Header</th>
+                <th class="py-2">Nilai</th>
+              </tr>
+            </thead>
+            <tbody id="headersBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SSL -->
+      <section>
+        <h3 class="text-lg font-medium mb-2 text-gray-300">Informasi SSL/TLS</h3>
+        <div id="sslInfo" class="bg-gray-900 rounded-lg p-4 text-sm space-y-1"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const API = "http://localhost:8000/api/scan";
+    const form = document.getElementById("scanForm");
+    const input = document.getElementById("targetInput");
+    const btn = document.getElementById("scanBtn");
+    const loading = document.getElementById("loading");
+    const errorDiv = document.getElementById("error");
+    const resultsDiv = document.getElementById("results");
+
+    function riskColor(risk) {
+      switch (risk) {
+        case "Tinggi": return "text-red-400";
+        case "Sedang": return "text-yellow-400";
+        case "Info": return "text-gray-400";
+        default: return "text-emerald-400";
+      }
+    }
+
+    function headerColor(value) {
+      return value === "Missing" ? "text-red-400" : "text-emerald-400";
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const target = input.value.trim();
+      if (!target) return;
+
+      btn.disabled = true;
+      loading.classList.remove("hidden");
+      errorDiv.classList.add("hidden");
+      resultsDiv.classList.add("hidden");
+
+      try {
+        const res = await fetch(API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || `HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        renderResults(data);
+      } catch (err) {
+        errorDiv.textContent = err.message;
+        errorDiv.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        loading.classList.add("hidden");
+      }
+    });
+
+    function renderResults(data) {
+      document.getElementById("resultTarget").textContent = data.target;
+
+      // Ports
+      const portsBody = document.getElementById("portsBody");
+      const noPorts = document.getElementById("noPorts");
+      portsBody.innerHTML = "";
+      if (data.ports.length === 0) {
+        noPorts.classList.remove("hidden");
+      } else {
+        noPorts.classList.add("hidden");
+        data.ports.forEach((p) => {
+          const tr = document.createElement("tr");
+          tr.className = "border-b border-gray-800/50";
+          tr.innerHTML = `
+            <td class="py-2 pr-4 font-mono">${p.port}</td>
+            <td class="py-2 pr-4">${p.service}</td>
+            <td class="py-2 pr-4 text-emerald-400">${p.status}</td>
+            <td class="py-2 ${riskColor(p.risk)} font-semibold">${p.risk}</td>
+          `;
+          portsBody.appendChild(tr);
+        });
+      }
+
+      // Headers
+      const headersBody = document.getElementById("headersBody");
+      headersBody.innerHTML = "";
+      Object.entries(data.http_headers).forEach(([key, val]) => {
+        const tr = document.createElement("tr");
+        tr.className = "border-b border-gray-800/50";
+        tr.innerHTML = `
+          <td class="py-2 pr-4 font-mono">${key}</td>
+          <td class="py-2 ${headerColor(val)}">${val}</td>
+        `;
+        headersBody.appendChild(tr);
+      });
+
+      // SSL
+      const sslInfo = document.getElementById("sslInfo");
+      const s = data.ssl_info;
+      const statusColor = s.status === "Valid" ? "text-emerald-400" : "text-red-400";
+      sslInfo.innerHTML = `
+        <p><span class="text-gray-400">HTTPS:</span> ${s.enabled ? "Ya" : "Tidak"}</p>
+        <p><span class="text-gray-400">Status:</span> <span class="${statusColor}">${s.status}</span></p>
+        ${s.expires_at ? `<p><span class="text-gray-400">Kedaluwarsa:</span> ${s.expires_at}</p>` : ""}
+      `;
+
+      resultsDiv.classList.remove("hidden");
+    }
+  </script>
+</body>
+</html>
